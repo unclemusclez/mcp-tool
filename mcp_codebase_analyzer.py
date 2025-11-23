@@ -3,6 +3,7 @@ import subprocess
 import asyncio
 from pathlib import Path
 from fastmcp import FastMCP
+from fastmcp.utilities.types import Image
 import mcp.types as types
 
 # Create the FastMCP server instance using standard variable name
@@ -146,11 +147,44 @@ def extract_ast(file_path: str) -> str:
 def import_to_chromadb(file_path: str) -> str:
     """Imports code AST data into ChromaDB"""
     try:
+        # First extract AST to JSON format
+        ast_extractor_path = os.path.join(workflow_dir, 'ast_extractor.py')
+
+        # Convert to absolute path if not already
+        if not os.path.isabs(file_path):
+            file_path = os.path.join(workspace_dir, file_path)
+
+        # Determine target directory from file path
+        target_dir = os.path.dirname(file_path) if os.path.isfile(file_path) else file_path
+
+        # Extract AST to JSON
+        ast_result = subprocess.run([
+            '/home/musclez/aie-hackathon/.venv/bin/python',
+            ast_extractor_path,
+            target_dir,
+            '--format', 'json'
+        ], capture_output=True, text=True, cwd=workspace_dir)
+
+        if ast_result.returncode != 0:
+            return f"AST extraction failed: {ast_result.stderr}"
+
+        # Now import the extracted JSON into ChromaDB
         chroma_importer_path = os.path.join(workflow_dir, 'chroma_ast_importer.py')
-        result = subprocess.run(['/home/musclez/aie-hackathon/.venv/bin/python', chroma_importer_path, file_path], capture_output=True, text=True)
-        if result.returncode != 0:
-            return f"Error: {result.stderr}"
-        return f"Output: {result.stdout}"
+
+        # Use a unique collection name and sentence-transformers to avoid conflicts
+        import_result = subprocess.run([
+            '/home/musclez/aie-hackathon/.venv/bin/python',
+            chroma_importer_path,
+            target_dir,  # Pass the directory where JSON files were created
+            '--collection', 'mcp_codebase',
+            '--embedding', 'sentence-transformers'
+        ], capture_output=True, text=True, cwd=workspace_dir)
+
+        if import_result.returncode != 0:
+            return f"ChromaDB import failed: {import_result.stderr}"
+
+        return f"AST extraction successful:\n{ast_result.stdout}\n\nChromaDB import successful:\n{import_result.stdout}"
+
     except Exception as e:
         return f"Error executing tool: {str(e)}"
 
@@ -171,12 +205,38 @@ def generate_dependency_graph(file_path: str) -> str:
     """Generates a dependency graph of functions in the code"""
     try:
         dep_graph_path = os.path.join(workflow_dir, 'function_dependency_graph.py')
-        result = subprocess.run(['/home/musclez/aie-hackathon/.venv/bin/python', dep_graph_path, file_path], capture_output=True, text=True)
+        # Always overwrite the dependency graph with a consistent filename
+        output_path = os.path.join(workspace_dir, 'function_dependency_graph.png')
+        result = subprocess.run([
+            '/home/musclez/aie-hackathon/.venv/bin/python',
+            dep_graph_path,
+            file_path,
+            '--output', output_path
+        ], capture_output=True, text=True)
         if result.returncode != 0:
             return f"Error: {result.stderr}"
         return f"Output: {result.stdout}"
     except Exception as e:
         return f"Error executing tool: {str(e)}"
+
+@mcp.tool
+def view_dependency_graph() -> Image:
+    """
+    View the latest generated dependency graph visualization.
+    This tool returns the dependency graph image for display in the web interface.
+    """
+    graph_path = os.path.join(workspace_dir, 'function_dependency_graph.png')
+
+    if not os.path.exists(graph_path):
+        return Image(data=b"No dependency graph found. Please generate one using the generate_dependency_graph tool first.", format="text")
+
+    try:
+        with open(graph_path, 'rb') as f:
+            image_data = f.read()
+
+        return Image(data=image_data, format="png")
+    except Exception as e:
+        return Image(data=f"Error reading graph: {str(e)}".encode(), format="text")
 
 if __name__ == "__main__":
     # FastMCP automatically handles the server startup with stdio transport
