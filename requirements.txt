@@ -1,0 +1,20 @@
+# MCP Server Framework
+fastmcp
+
+# ChromaDB for vector database functionality
+chromadb
+
+# Google Generative AI for embeddings
+google-genai
+
+# Environment variable management
+python-dotenv
+
+# Sentence transformers for local embeddings
+sentence-transformers
+
+# Graph analysis and visualization
+networkx
+
+# Plotting and visualization
+matplotlib

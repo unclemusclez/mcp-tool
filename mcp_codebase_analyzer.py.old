@@ -1,0 +1,110 @@
+import os
+import subprocess
+import asyncio
+from fastmcp.server import FastMCP
+# import mcp.types as types
+
+# Create the FastMCP server instance using standard variable name
+mcp = FastMCP("codebase-analyzer")
+
+# Define the path to the codebase_analyzer_workflow directory
+workflow_dir = '../codebase_analyzer_workflow'
+
+@mcp.list_tools()
+async def handle_list_tools() -> list[types.Tool]:
+    """List available tools"""
+    return [
+        types.Tool(
+            name="extract_ast",
+            description="Extracts AST (Abstract Syntax Tree) from the provided code file",
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "file_path": {
+                        "type": "string",
+                        "description": "Path to the code file for AST extraction"
+                    }
+                },
+                "required": ["file_path"]
+            }
+        ),
+        types.Tool(
+            name="import_to_chromadb",
+            description="Imports code AST data into ChromaDB",
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "file_path": {
+                        "type": "string",
+                        "description": "Path to the code file for import"
+                    }
+                },
+                "required": ["file_path"]
+            }
+        ),
+        types.Tool(
+            name="search_similar_code",
+            description="Searches for code similar to the provided query",
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "query": {
+                        "type": "string",
+                        "description": "Search query for finding similar code"
+                    }
+                },
+                "required": ["query"]
+            }
+        ),
+        types.Tool(
+            name="generate_dependency_graph",
+            description="Generates a dependency graph of functions in the code",
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "file_path": {
+                        "type": "string",
+                        "description": "Path to the code file for generating dependency graph"
+                    }
+                },
+                "required": ["file_path"]
+            }
+        )
+    ]
+
+@mcp.call_tool()
+async def handle_call_tool(name: str, arguments: dict) -> list[types.TextContent]:
+    """Handle tool execution requests"""
+    try:
+        if name == "extract_ast":
+            file_path = arguments["file_path"]
+            result = subprocess.run(['python', os.path.join(workflow_dir, 'ast_extractor.py'), file_path], capture_output=True, text=True)
+            if result.returncode != 0:
+                return [types.TextContent(type="text", text=f"Error: {result.stderr}")]
+            return [types.TextContent(type="text", text=f"Output: {result.stdout}")]
+        elif name == "import_to_chromadb":
+            file_path = arguments["file_path"]
+            result = subprocess.run(['python', os.path.join(workflow_dir, 'chroma_ast_importer.py'), file_path], capture_output=True, text=True)
+            if result.returncode != 0:
+                return [types.TextContent(type="text", text=f"Error: {result.stderr}")]
+            return [types.TextContent(type="text", text=f"Output: {result.stdout}")]
+        elif name == "search_similar_code":
+            query = arguments["query"]
+            result = subprocess.run(['python', os.path.join(workflow_dir, 'similarity_search.py'), query], capture_output=True, text=True)
+            if result.returncode != 0:
+                return [types.TextContent(type="text", text=f"Error: {result.stderr}")]
+            return [types.TextContent(type="text", text=f"Output: {result.stdout}")]
+        elif name == "generate_dependency_graph":
+            file_path = arguments["file_path"]
+            result = subprocess.run(['python', os.path.join(workflow_dir, 'function_dependency_graph.py'), file_path], capture_output=True, text=True)
+            if result.returncode != 0:
+                return [types.TextContent(type="text", text=f"Error: {result.stderr}")]
+            return [types.TextContent(type="text", text=f"Output: {result.stdout}")]
+        else:
+            return [types.TextContent(type="text", text=f"Unknown tool: {name}")]
+    except Exception as e:
+        return [types.TextContent(type="text", text=f"Error executing tool: {str(e)}")]
+
+if __name__ == "__main__":
+    # FastMCP automatically handles the server startup
+    mcp.run()
